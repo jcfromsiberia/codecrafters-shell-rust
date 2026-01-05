@@ -2,58 +2,88 @@ use is_executable::IsExecutable;
 #[allow(unused_imports)]
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 const BUILTINS: [&str; 3] = ["exit", "echo", "type"];
 
 enum ShellControlCommand {
     Exit,
     Continue,
-    Skip,
+    Fallthrough,
 }
 
-enum ShellOutput {
-    Stdout(String),
-    Stderr(String),
+struct EvalResult {
+    output: Option<String>,
+    control: ShellControlCommand,
 }
-fn eval_builtin(
-    command: &String,
-    args: &Vec<String>,
-) -> (Option<ShellOutput>, ShellControlCommand) {
+
+impl EvalResult {
+    fn with_output(output: String) -> Self {
+        Self {
+            output: Some(output),
+            control: ShellControlCommand::Continue,
+        }
+    }
+
+    fn with_control(control: ShellControlCommand) -> Self {
+        Self {
+            output: None,
+            control,
+        }
+    }
+}
+
+impl Default for EvalResult {
+    fn default() -> Self {
+        Self {
+            output: None,
+            control: ShellControlCommand::Continue,
+        }
+    }
+}
+
+fn eval_builtin(command: &String, args: &Vec<String>) -> Option<EvalResult> {
     match command.as_str() {
-        "exit" => (None, ShellControlCommand::Exit),
-        "echo" => (
-            Some(ShellOutput::Stdout(args.join(" ").to_string())),
-            ShellControlCommand::Continue,
-        ),
+        "exit" => Some(EvalResult::with_control(ShellControlCommand::Exit)),
+        "echo" => Some(EvalResult::with_output(format!(
+            "{}\n",
+            args.join(" ").to_string()
+        ))),
         "type" => {
             let arg0 = args.get(0);
             if let Some(cmd) = arg0 {
                 if BUILTINS.contains(&cmd.as_str()) {
-                    (
-                        Some(ShellOutput::Stdout(format!("{} is a shell builtin", cmd))),
-                        ShellControlCommand::Continue,
-                    )
+                    Some(EvalResult::with_output(format!(
+                        "{} is a shell builtin\n",
+                        cmd
+                    )))
                 } else if let Some(executable_path) = locate_executable(cmd) {
-                    (
-                        Some(ShellOutput::Stdout(format!(
-                            "{} is {}",
-                            cmd,
-                            executable_path.display()
-                        ))),
-                        ShellControlCommand::Continue,
-                    )
+                    Some(EvalResult::with_output(format!(
+                        "{} is {}\n",
+                        cmd,
+                        executable_path.display()
+                    )))
                 } else {
-                    (
-                        Some(ShellOutput::Stdout(format!("{}: not found", cmd))),
-                        ShellControlCommand::Continue,
-                    )
+                    Some(EvalResult::with_output(format!("{}: not found\n", cmd)))
                 }
             } else {
-                (None, ShellControlCommand::Continue)
+                Some(EvalResult::default())
             }
         }
-        _ => (None, ShellControlCommand::Skip),
+        _ => None,
     }
+}
+
+fn eval_command(command: &String, args: &Vec<String>) -> Option<EvalResult> {
+    locate_executable(command)?;
+    let process = Command::new(command)
+        .args(args)
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    Some(EvalResult::with_output(
+        String::from_utf8(process.wait_with_output().ok()?.stdout).ok()?,
+    ))
 }
 
 fn locate_executable(command: &String) -> Option<PathBuf> {
@@ -105,24 +135,25 @@ fn main() {
             }
         };
 
-        let result = eval_builtin(&command, &command_line_args);
-        match result.0 {
-            Some(ShellOutput::Stdout(stdout)) => {
-                println!("{}", stdout);
+        if let Some(result) = eval_builtin(&command, &command_line_args)
+            .or_else(|| eval_command(&command, &command_line_args))
+        {
+            match result.output {
+                Some(stdout) => {
+                    print!("{}", stdout);
+                }
+                None => {}
             }
-            Some(ShellOutput::Stderr(stderr)) => {
-                eprintln!("{}", stderr);
+
+            match result.control {
+                ShellControlCommand::Exit => {
+                    break;
+                }
+                ShellControlCommand::Continue => {
+                    continue;
+                }
+                ShellControlCommand::Fallthrough => {}
             }
-            None => {}
-        }
-        match result.1 {
-            ShellControlCommand::Exit => {
-                break;
-            }
-            ShellControlCommand::Continue => {
-                continue;
-            }
-            ShellControlCommand::Skip => {}
         }
 
         println!("{}: command not found", command);
