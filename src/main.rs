@@ -1,5 +1,7 @@
+use is_executable::IsExecutable;
 #[allow(unused_imports)]
 use std::io::{self, Write};
+use std::path::PathBuf;
 
 const BUILTINS: [&str; 3] = ["exit", "echo", "type"];
 
@@ -31,6 +33,15 @@ fn eval_builtin(
                         Some(ShellOutput::Stdout(format!("{} is a shell builtin", cmd))),
                         ShellControlCommand::Continue,
                     )
+                } else if let Some(executable_path) = locate_executable(cmd) {
+                    (
+                        Some(ShellOutput::Stdout(format!(
+                            "{} is {}",
+                            cmd,
+                            executable_path.display()
+                        ))),
+                        ShellControlCommand::Continue,
+                    )
                 } else {
                     (
                         Some(ShellOutput::Stdout(format!("{}: not found", cmd))),
@@ -43,6 +54,22 @@ fn eval_builtin(
         }
         _ => (None, ShellControlCommand::Skip),
     }
+}
+
+fn locate_executable(command: &String) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH");
+    if let Some(paths) = path_var {
+        for mut path in std::env::split_paths(&paths) {
+            path.push(command);
+            if cfg!(windows) {
+                path.set_extension("exe");
+            }
+            if path.is_file() && path.is_executable() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 fn main() {
