@@ -4,8 +4,9 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const BUILTINS: [&str; 3] = ["exit", "echo", "type"];
+const BUILTINS: [&str; 4] = ["exit", "echo", "type", "pwd"];
 
+#[allow(unused)]
 enum ShellControlCommand {
     Exit,
     Continue,
@@ -68,6 +69,19 @@ fn eval_builtin(command: &String, args: &Vec<String>) -> Option<EvalResult> {
                 }
             } else {
                 Some(EvalResult::default())
+            }
+        }
+        "pwd" => {
+            let current_dir = std::env::current_dir();
+            if let Ok(current_dir) = current_dir {
+                Some(EvalResult::with_output(format!(
+                    "{}\n",
+                    current_dir.display()
+                )))
+            } else {
+                Some(EvalResult::with_output(
+                    "pwd: failed to get current directory".to_owned(),
+                ))
             }
         }
         _ => None,
