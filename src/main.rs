@@ -85,31 +85,39 @@ fn eval_builtin(command: &String, args: &Vec<String>) -> Option<EvalResult> {
             }
         }
         "cd" => {
+            let home_dir = {
+                if let Some(home_dir) = std::env::home_dir() {
+                    Some(home_dir.display().to_string())
+                } else {
+                    None
+                }
+            };
             let arg0 = args.get(0);
-            if let Some(dir) = arg0 {
-                if std::env::set_current_dir(dir).is_ok() {
+            let target_dir: Option<String> = {
+                if let Some(arg) = arg0 {
+                    if let Some(home_dir) = home_dir {
+                        Some(arg.replace("~", &home_dir))
+                    } else {
+                        Some(arg.clone())
+                    }
+                } else {
+                    home_dir
+                }
+            };
+
+            if let Some(target_dir) = target_dir {
+                if std::env::set_current_dir(&target_dir).is_ok() {
                     Some(EvalResult::with_control(ShellControlCommand::Continue))
                 } else {
                     Some(EvalResult::with_output(format!(
                         "cd: {}: No such file or directory\n",
-                        dir
+                        &target_dir
                     )))
                 }
             } else {
-                if let Some(home_dir) = std::env::home_dir() {
-                    if std::env::set_current_dir(&home_dir).is_ok() {
-                        Some(EvalResult::with_control(ShellControlCommand::Continue))
-                    } else {
-                        Some(EvalResult::with_output(format!(
-                            "cd: {}: No such file or directory\n",
-                            home_dir.display().to_string()
-                        )))
-                    }
-                } else {
-                    Some(EvalResult::with_output(
-                        "cd: No such file or directory\n".to_owned(),
-                    ))
-                }
+                Some(EvalResult::with_output(
+                    "cd: No such file or directory\n".to_owned(),
+                ))
             }
         }
         _ => None,
