@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const BUILTINS: [&str; 4] = ["exit", "echo", "type", "pwd"];
+const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
 
 #[allow(unused)]
 enum ShellControlCommand {
@@ -82,6 +82,34 @@ fn eval_builtin(command: &String, args: &Vec<String>) -> Option<EvalResult> {
                 Some(EvalResult::with_output(
                     "pwd: failed to get current directory".to_owned(),
                 ))
+            }
+        }
+        "cd" => {
+            let arg0 = args.get(0);
+            if let Some(dir) = arg0 {
+                if std::env::set_current_dir(dir).is_ok() {
+                    Some(EvalResult::with_control(ShellControlCommand::Continue))
+                } else {
+                    Some(EvalResult::with_output(format!(
+                        "cd: {}: No such file or directory\n",
+                        dir
+                    )))
+                }
+            } else {
+                if let Some(home_dir) = std::env::home_dir() {
+                    if std::env::set_current_dir(&home_dir).is_ok() {
+                        Some(EvalResult::with_control(ShellControlCommand::Continue))
+                    } else {
+                        Some(EvalResult::with_output(format!(
+                            "cd: {}: No such file or directory\n",
+                            home_dir.display().to_string()
+                        )))
+                    }
+                } else {
+                    Some(EvalResult::with_output(
+                        "cd: No such file or directory\n".to_owned(),
+                    ))
+                }
             }
         }
         _ => None,
