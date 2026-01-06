@@ -165,21 +165,17 @@ fn main() {
         }
 
         let command: String;
-        let mut command_line_args_str: Option<String> = None;
+
         // FIXME: parse until special characters (;, |, etc.)
-        if let Some((cmd, cmd_line)) = input.split_once(' ') {
+        if let Some((cmd, _)) = input.split_once(' ') {
             command = cmd.to_string();
-            command_line_args_str = Some(cmd_line.to_string());
         } else {
-            command = input;
+            command = input.clone();
         }
 
-        // FIXME: handle single and double quotes
         let command_line_args = {
-            if let Some(args) = command_line_args_str.as_ref() {
-                args.split_whitespace()
-                    .map(|arg| arg.to_owned())
-                    .collect::<Vec<_>>()
+            if let Some(args) = shlex::split(input.trim_start_matches(&command)) {
+                args.iter().map(|arg| arg.to_owned()).collect::<Vec<_>>()
             } else {
                 Vec::new()
             }
