@@ -164,22 +164,19 @@ fn main() {
             continue;
         }
 
-        let command: String;
-
         // FIXME: parse until special characters (;, |, etc.)
-        if let Some((cmd, _)) = input.split_once(' ') {
-            command = cmd.to_string();
+        let tokens = if let Some(tokens) = shlex::split(&input) {
+            tokens.iter().map(|arg| arg.to_owned()).collect::<Vec<_>>()
         } else {
-            command = input.clone();
+            Vec::new()
+        };
+
+        if tokens.is_empty() {
+            continue;
         }
 
-        let command_line_args = {
-            if let Some(args) = shlex::split(input.trim_start_matches(&command)) {
-                args.iter().map(|arg| arg.to_owned()).collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            }
-        };
+        let command = tokens[0].to_owned();
+        let command_line_args = tokens[1..].to_vec();
 
         if let Some(result) = eval_builtin(&command, &command_line_args)
             .or_else(|| eval_command(&command, &command_line_args))
