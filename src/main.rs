@@ -1,6 +1,6 @@
 use anyhow::Context;
 use is_executable::IsExecutable;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 #[allow(unused_imports)]
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -33,19 +33,25 @@ fn main() {
         let mut command_line_args = tokens[1..].to_vec();
 
         let mut context = EvalContext::default();
-        while let Some(index) = command_line_args
-            .iter()
-            .position(|arg| arg == ">" || arg == "1>" || arg == "2>")
-        {
+        while let Some(index) = command_line_args.iter().position(|arg| {
+            arg == ">" || arg == "1>" || arg == "2>" || arg == ">>" || arg == "1>>" || arg == "2>>"
+        }) {
             if index == command_line_args.len() - 1 {
                 eprintln!("Redirect argument missing");
                 continue 'repl;
             }
+            let marker = &command_line_args[index];
             let file_name = &command_line_args[index + 1];
-            if command_line_args[index] == ">" || command_line_args[index] == "1>" {
+            if marker == ">" || marker == "1>" {
                 context.stdout = Some(file_name.clone());
-            } else if command_line_args[index] == "2>" {
+            } else if marker == ">>" || marker == "1>>" {
+                context.stdout = Some(file_name.clone());
+                context.append_stdout = true;
+            } else if marker == "2>" {
                 context.stderr = Some(file_name.clone());
+            } else if marker == "2>>" {
+                context.stderr = Some(file_name.clone());
+                context.append_stderr = true;
             }
 
             command_line_args.remove(index + 1);
@@ -78,22 +84,14 @@ fn main() {
 
 const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
 
+#[derive(Default)]
 struct EvalContext {
     command: String,
     args: Vec<String>,
     stdout: Option<String>,
+    append_stdout: bool,
     stderr: Option<String>,
-}
-
-impl Default for EvalContext {
-    fn default() -> Self {
-        Self {
-            command: String::new(),
-            args: Vec::new(),
-            stdout: None,
-            stderr: None,
-        }
-    }
+    append_stderr: bool,
 }
 
 #[allow(unused)]
@@ -103,9 +101,20 @@ enum ShellControlCommand {
     Fallthrough,
 }
 
+fn create_output_file(file_name: &String, append: bool) -> Option<File> {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true);
+    if append {
+        opts.append(true);
+    } else {
+        opts.create(true).truncate(true);
+    }
+    opts.open(file_name).ok()
+}
+
 fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
     let stdout_file = if let Some(file_name) = &context.stdout {
-        if let Ok(file) = File::create(file_name) {
+        if let Some(file) = create_output_file(file_name, context.append_stdout) {
             Some(file)
         } else {
             eprintln!("Shell: Failed to create file {}", file_name);
@@ -116,8 +125,8 @@ fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
     };
 
     // No requirement for stderr output for builtins so far
-    if let Some(file_name) = &context.stderr {
-        File::create(file_name).ok();
+    if let Some(stderr) = &context.stderr {
+        create_output_file(stderr, context.append_stderr);
     }
 
     let stdout = move |output: String| {
@@ -204,14 +213,16 @@ fn eval_command(context: &EvalContext) -> anyhow::Result<ExitStatus> {
     process.args(&context.args);
 
     if let Some(file_name) = &context.stdout {
-        let file = File::create(file_name)?;
+        let file = create_output_file(file_name, context.append_stdout)
+            .context("Failed to create file")?;
         process.stdout(file);
     } else {
         process.stdout(Stdio::inherit());
     }
 
     if let Some(file_name) = &context.stderr {
-        let file = File::create(file_name)?;
+        let file = create_output_file(file_name, context.append_stderr)
+            .context("Failed to create file")?;
         process.stderr(file);
     } else {
         process.stderr(Stdio::inherit());
