@@ -1,159 +1,13 @@
+use anyhow::Context;
 use is_executable::IsExecutable;
+use std::fs::File;
 #[allow(unused_imports)]
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-
-const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
-
-#[allow(unused)]
-enum ShellControlCommand {
-    Exit,
-    Continue,
-    Fallthrough,
-}
-
-struct EvalResult {
-    output: Option<String>,
-    control: ShellControlCommand,
-}
-
-impl EvalResult {
-    fn with_output(output: String) -> Self {
-        Self {
-            output: Some(output),
-            control: ShellControlCommand::Continue,
-        }
-    }
-
-    fn with_control(control: ShellControlCommand) -> Self {
-        Self {
-            output: None,
-            control,
-        }
-    }
-}
-
-impl Default for EvalResult {
-    fn default() -> Self {
-        Self {
-            output: None,
-            control: ShellControlCommand::Continue,
-        }
-    }
-}
-
-fn eval_builtin(command: &String, args: &Vec<String>) -> Option<EvalResult> {
-    match command.as_str() {
-        "exit" => Some(EvalResult::with_control(ShellControlCommand::Exit)),
-        "echo" => Some(EvalResult::with_output(format!(
-            "{}\n",
-            args.join(" ").to_string()
-        ))),
-        "type" => {
-            let arg0 = args.get(0);
-            if let Some(cmd) = arg0 {
-                if BUILTINS.contains(&cmd.as_str()) {
-                    Some(EvalResult::with_output(format!(
-                        "{} is a shell builtin\n",
-                        cmd
-                    )))
-                } else if let Some(executable_path) = locate_executable(cmd) {
-                    Some(EvalResult::with_output(format!(
-                        "{} is {}\n",
-                        cmd,
-                        executable_path.display()
-                    )))
-                } else {
-                    Some(EvalResult::with_output(format!("{}: not found\n", cmd)))
-                }
-            } else {
-                Some(EvalResult::default())
-            }
-        }
-        "pwd" => {
-            let current_dir = std::env::current_dir();
-            if let Ok(current_dir) = current_dir {
-                Some(EvalResult::with_output(format!(
-                    "{}\n",
-                    current_dir.display()
-                )))
-            } else {
-                Some(EvalResult::with_output(
-                    "pwd: failed to get current directory".to_owned(),
-                ))
-            }
-        }
-        "cd" => {
-            let home_dir = {
-                if let Some(home_dir) = std::env::home_dir() {
-                    Some(home_dir.display().to_string())
-                } else {
-                    None
-                }
-            };
-            let arg0 = args.get(0);
-            let target_dir: Option<String> = {
-                if let Some(arg) = arg0 {
-                    if let Some(home_dir) = home_dir {
-                        Some(arg.replace("~", &home_dir))
-                    } else {
-                        Some(arg.clone())
-                    }
-                } else {
-                    home_dir
-                }
-            };
-
-            if let Some(target_dir) = target_dir {
-                if std::env::set_current_dir(&target_dir).is_ok() {
-                    Some(EvalResult::with_control(ShellControlCommand::Continue))
-                } else {
-                    Some(EvalResult::with_output(format!(
-                        "cd: {}: No such file or directory\n",
-                        &target_dir
-                    )))
-                }
-            } else {
-                Some(EvalResult::with_output(
-                    "cd: No such file or directory\n".to_owned(),
-                ))
-            }
-        }
-        _ => None,
-    }
-}
-
-fn eval_command(command: &String, args: &Vec<String>) -> Option<EvalResult> {
-    locate_executable(command)?;
-    let process = Command::new(command)
-        .args(args)
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    Some(EvalResult::with_output(
-        String::from_utf8(process.wait_with_output().ok()?.stdout).ok()?,
-    ))
-}
-
-fn locate_executable(command: &String) -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH");
-    if let Some(paths) = path_var {
-        for mut path in std::env::split_paths(&paths) {
-            path.push(command);
-            if cfg!(windows) {
-                path.set_extension("exe");
-            }
-            if path.is_file() && path.is_executable() {
-                return Some(path);
-            }
-        }
-    }
-    None
-}
+use std::process::{Command, ExitStatus, Stdio};
 
 fn main() {
-    loop {
+    'repl: loop {
         print!("$ ");
         io::stdout().flush().unwrap();
 
@@ -176,30 +30,205 @@ fn main() {
         }
 
         let command = tokens[0].to_owned();
-        let command_line_args = tokens[1..].to_vec();
+        let mut command_line_args = tokens[1..].to_vec();
 
-        if let Some(result) = eval_builtin(&command, &command_line_args)
-            .or_else(|| eval_command(&command, &command_line_args))
+        let mut context = EvalContext::default();
+        while let Some(index) = command_line_args
+            .iter()
+            .position(|arg| arg == ">" || arg == "1>" || arg == "2>")
         {
-            match result.output {
-                Some(stdout) => {
-                    print!("{}", stdout);
-                }
-                None => {}
+            if index == command_line_args.len() - 1 {
+                eprintln!("Redirect argument missing");
+                continue 'repl;
+            }
+            let file_name = &command_line_args[index + 1];
+            if command_line_args[index] == ">" || command_line_args[index] == "1>" {
+                context.stdout = Some(file_name.clone());
+            } else if command_line_args[index] == "2>" {
+                context.stderr = Some(file_name.clone());
             }
 
-            match result.control {
-                ShellControlCommand::Exit => {
-                    break;
-                }
-                ShellControlCommand::Continue => {
-                    continue;
-                }
-                ShellControlCommand::Fallthrough => {}
-            }
+            command_line_args.remove(index + 1);
+            command_line_args.remove(index);
         }
 
-        println!("{}: command not found", command);
+        context.command = command;
+        context.args = command_line_args;
+
+        let result = eval_builtin(&context);
+
+        match result {
+            ShellControlCommand::Exit => {
+                break;
+            }
+            ShellControlCommand::Continue => {
+                continue;
+            }
+            ShellControlCommand::Fallthrough => {}
+        }
+
+        if let Ok(_) = eval_command(&context) {
+            continue;
+        }
+
+        println!("{}: command not found", context.command);
     }
     io::stdout().flush().unwrap();
+}
+
+const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
+
+struct EvalContext {
+    command: String,
+    args: Vec<String>,
+    stdout: Option<String>,
+    stderr: Option<String>,
+}
+
+impl Default for EvalContext {
+    fn default() -> Self {
+        Self {
+            command: String::new(),
+            args: Vec::new(),
+            stdout: None,
+            stderr: None,
+        }
+    }
+}
+
+#[allow(unused)]
+enum ShellControlCommand {
+    Exit,
+    Continue,
+    Fallthrough,
+}
+
+fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
+    let stdout_file = if let Some(file_name) = &context.stdout {
+        if let Ok(file) = File::create(file_name) {
+            Some(file)
+        } else {
+            eprintln!("Shell: Failed to create file {}", file_name);
+            None
+        }
+    } else {
+        None
+    };
+
+    // No requirement for stderr output for builtins so far
+
+    let stdout = move |output: String| {
+        if let Some(mut file) = stdout_file {
+            file.write_all(output.as_bytes()).ok();
+        } else {
+            print!("{}", output);
+        }
+    };
+
+    match context.command.as_str() {
+        "exit" => ShellControlCommand::Exit,
+        "echo" => {
+            stdout(format!("{}\n", context.args.join(" ").to_string()));
+            ShellControlCommand::Continue
+        }
+        "type" => {
+            let arg0 = context.args.get(0);
+            if let Some(cmd) = arg0 {
+                if BUILTINS.contains(&cmd.as_str()) {
+                    stdout(format!("{} is a shell builtin\n", cmd));
+                    ShellControlCommand::Continue
+                } else if let Some(executable_path) = locate_executable(cmd) {
+                    stdout(format!("{} is {}\n", cmd, executable_path.display()));
+                    ShellControlCommand::Continue
+                } else {
+                    stdout(format!("{}: not found\n", cmd));
+                    ShellControlCommand::Continue
+                }
+            } else {
+                ShellControlCommand::Continue
+            }
+        }
+        "pwd" => {
+            let current_dir = std::env::current_dir();
+            if let Ok(current_dir) = current_dir {
+                stdout(format!("{}\n", current_dir.display()));
+                ShellControlCommand::Continue
+            } else {
+                stdout("pwd: failed to get current directory".to_owned());
+                ShellControlCommand::Continue
+            }
+        }
+        "cd" => {
+            let home_dir = {
+                if let Some(home_dir) = std::env::home_dir() {
+                    Some(home_dir.display().to_string())
+                } else {
+                    None
+                }
+            };
+            let arg0 = context.args.get(0);
+            let target_dir: Option<String> = {
+                if let Some(arg) = arg0 {
+                    if let Some(home_dir) = home_dir {
+                        Some(arg.replace("~", &home_dir))
+                    } else {
+                        Some(arg.clone())
+                    }
+                } else {
+                    home_dir
+                }
+            };
+
+            if let Some(target_dir) = target_dir {
+                if std::env::set_current_dir(&target_dir).is_ok() {
+                    ShellControlCommand::Continue
+                } else {
+                    stdout(format!("cd: {}: No such file or directory\n", &target_dir));
+                    ShellControlCommand::Continue
+                }
+            } else {
+                stdout("cd: No such file or directory\n".to_owned());
+                ShellControlCommand::Continue
+            }
+        }
+        _ => ShellControlCommand::Fallthrough,
+    }
+}
+
+fn eval_command(context: &EvalContext) -> anyhow::Result<ExitStatus> {
+    locate_executable(&context.command).context("Failed to find executable")?;
+    let mut process = Command::new(&context.command);
+    process.args(&context.args);
+
+    if let Some(file_name) = &context.stdout {
+        let file = File::create(file_name)?;
+        process.stdout(file);
+    } else {
+        process.stdout(Stdio::inherit());
+    }
+
+    if let Some(file_name) = &context.stderr {
+        let file = File::create(file_name)?;
+        process.stderr(file);
+    } else {
+        process.stderr(Stdio::inherit());
+    }
+
+    Ok(process.spawn().context("Failed to spawn process")?.wait()?)
+}
+
+fn locate_executable(command: &String) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH");
+    if let Some(paths) = path_var {
+        for mut path in std::env::split_paths(&paths) {
+            path.push(command);
+            if cfg!(windows) {
+                path.set_extension("exe");
+            }
+            if path.is_file() && path.is_executable() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
