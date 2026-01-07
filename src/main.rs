@@ -116,6 +116,9 @@ fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
     };
 
     // No requirement for stderr output for builtins so far
+    if let Some(file_name) = &context.stderr {
+        File::create(file_name).ok();
+    }
 
     let stdout = move |output: String| {
         if let Some(mut file) = stdout_file {
