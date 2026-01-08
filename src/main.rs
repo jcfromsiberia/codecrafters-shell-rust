@@ -3,6 +3,7 @@ mod command;
 mod types;
 
 use crate::builtin::autocomplete_builtin;
+use crate::command::autocomplete_executable;
 use crate::types::ScopedFlush;
 #[allow(unused_imports)]
 use crossterm::{
@@ -58,6 +59,10 @@ fn main() -> anyhow::Result<()> {
                             input.push_str(&builtin_completion);
                             input.push(' ');
                             print!("{builtin_completion} ");
+                        } else if let Some(command_completion) = autocomplete_executable(&input) {
+                            input.push_str(&command_completion);
+                            input.push(' ');
+                            print!("{command_completion} ");
                         } else {
                             // Bell character
                             print!("\x07");
