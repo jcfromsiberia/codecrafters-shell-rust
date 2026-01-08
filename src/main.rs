@@ -50,7 +50,6 @@ fn main() -> anyhow::Result<()> {
                             input.pop();
                             // erase last char in raw mode
                             print!("\x08 \x08");
-                            io::stdout().flush()?;
                         }
                     }
 
@@ -59,7 +58,9 @@ fn main() -> anyhow::Result<()> {
                             input.push_str(&builtin_completion);
                             input.push(' ');
                             print!("{builtin_completion} ");
-                            io::stdout().flush()?;
+                        } else {
+                            // Bell character
+                            print!("\x07");
                         }
                     }
 
