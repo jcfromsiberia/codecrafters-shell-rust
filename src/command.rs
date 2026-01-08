@@ -1,0 +1,58 @@
+use crate::types::{EvalContext, ScopedRawMode};
+use anyhow::Context;
+use is_executable::IsExecutable;
+use std::fs::{File, OpenOptions};
+use std::path::PathBuf;
+use std::process::{Command, ExitStatus, Stdio};
+
+pub fn create_output_file(file_name: &str, append: bool) -> Option<File> {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true);
+    if append {
+        opts.append(true);
+    } else {
+        opts.truncate(true);
+    }
+    opts.open(file_name).ok()
+}
+
+pub fn eval_command(context: &EvalContext) -> anyhow::Result<ExitStatus> {
+    locate_executable(&context.command).context("Failed to find executable")?;
+    let mut process = Command::new(&context.command);
+    process.args(&context.args);
+
+    if let Some(file_name) = &context.stdout {
+        let file = create_output_file(file_name, context.append_stdout)
+            .context("Failed to create file")?;
+        process.stdout(file);
+    } else {
+        process.stdout(Stdio::inherit());
+    }
+
+    if let Some(file_name) = &context.stderr {
+        let file = create_output_file(file_name, context.append_stderr)
+            .context("Failed to create file")?;
+        process.stderr(file);
+    } else {
+        process.stderr(Stdio::inherit());
+    }
+
+    let _no_raw_mode = ScopedRawMode::new(/*enable=*/ false);
+    Ok(process.spawn().context("Failed to spawn process")?.wait()?)
+}
+
+pub fn locate_executable(command: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH");
+    if let Some(paths) = path_var {
+        for mut path in std::env::split_paths(&paths) {
+            path.push(command);
+            if cfg!(windows) {
+                path.set_extension("exe");
+            }
+            if path.is_file() && path.is_executable() {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
