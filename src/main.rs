@@ -88,10 +88,16 @@ fn main() -> anyhow::Result<()> {
                             );
                             continue 'input_loop;
                         } else {
-                            // Bell character
-                            print!("\x07");
-                            tab_flag = true;
-                            continue 'input_loop;
+                            // Check if there is a common prefix first
+                            let prefix = longest_common_prefix(&completions);
+                            if prefix.is_empty() {
+                                // Bell character
+                                print!("\x07");
+                                tab_flag = true;
+                                continue 'input_loop;
+                            }
+                            input.push_str(&prefix);
+                            print!("{prefix}");
                         }
                     }
 
@@ -167,4 +173,34 @@ fn main() -> anyhow::Result<()> {
         println!("{}: command not found", context.command);
     }
     Ok(())
+}
+
+fn longest_common_prefix(tokens: &Vec<String>) -> String {
+    let mut prefix = String::new();
+    if tokens.is_empty() {
+        return String::new();
+    }
+    if tokens.len() == 1 {
+        return tokens[0].clone();
+    }
+
+    let min_length = tokens
+        .iter()
+        .min_by(|a, b| a.len().cmp(&b.len()))
+        .unwrap()
+        .len();
+    let mut current_pos = 0usize;
+
+    while current_pos < min_length {
+        let test_char = tokens[0].chars().nth(current_pos).unwrap();
+        for token in tokens[1..].iter() {
+            if token.chars().nth(current_pos).unwrap() != test_char {
+                return prefix;
+            }
+        }
+        prefix.push(test_char);
+        current_pos += 1;
+    }
+
+    prefix
 }
