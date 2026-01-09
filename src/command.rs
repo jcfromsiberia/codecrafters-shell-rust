@@ -57,14 +57,16 @@ pub fn locate_executable(command: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn autocomplete_executable(partial_command: &str) -> Option<String> {
+pub fn autocomplete_executable(partial_command: &str) -> Vec<String> {
     let path_var = std::env::var_os("PATH");
     if let Some(paths) = path_var {
         let mut matches = Vec::new();
         for path in std::env::split_paths(&paths) {
             if let Ok(files) = std::fs::read_dir(path) {
                 for file in files.filter_map(Result::ok) {
-                    if let Some(file_name) = file.path().file_name() {
+                    if file.path().is_executable()
+                        && let Some(file_name) = file.path().file_name()
+                    {
                         let mut name = file_name.display().to_string();
                         if name.starts_with(partial_command) {
                             name = name.trim_start_matches(partial_command).to_owned();
@@ -77,11 +79,8 @@ pub fn autocomplete_executable(partial_command: &str) -> Option<String> {
                 }
             }
         }
-
-        matches.sort_by_key(|a| a.len());
-        if let Some(completion) = matches.first() {
-            return Some(completion.clone());
-        }
+        matches
+    } else {
+        Vec::new()
     }
-    None
 }

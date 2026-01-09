@@ -3,13 +3,14 @@ use std::io::Write;
 
 const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
 
-pub fn autocomplete_builtin(partial_command: &str) -> Option<String> {
+pub fn autocomplete_builtin(partial_command: &str) -> Vec<String> {
+    let mut matches = Vec::new();
     for builtin in BUILTINS {
         if builtin.starts_with(partial_command) {
-            return Some(builtin.trim_start_matches(partial_command).to_string());
+            matches.push(builtin.trim_start_matches(partial_command).to_string());
         }
     }
-    None
+    matches
 }
 
 pub fn eval_builtin(context: &EvalContext) -> ShellControlCommand {

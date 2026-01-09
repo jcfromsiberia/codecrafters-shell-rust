@@ -2,26 +2,28 @@ mod builtin;
 mod command;
 mod types;
 
-use crate::builtin::autocomplete_builtin;
-use crate::command::autocomplete_executable;
-use crate::types::ScopedFlush;
+use builtin::autocomplete_builtin;
+use command::autocomplete_executable;
 #[allow(unused_imports)]
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     terminal,
 };
+use itertools::Itertools;
 use std::io::{self, Write};
-use types::{EvalContext, ScopedRawMode, ShellControlCommand};
+use types::{EvalContext, ScopedFlush, ScopedRawMode, ShellControlCommand};
 
 fn main() -> anyhow::Result<()> {
     let _raw_mode = ScopedRawMode::new(/*enable=*/ true)?;
     let _scoped_flush = ScopedFlush;
+    let prompt_string = "\r$ ";
 
     'repl: loop {
-        print!("\r$ ");
+        print!("{prompt_string}");
         io::stdout().flush()?;
 
         let mut input = String::new();
+        let mut tab_flag = false;
         'input_loop: loop {
             if let Event::Key(key) = event::read()? {
                 if key.kind != KeyEventKind::Press {
@@ -55,22 +57,47 @@ fn main() -> anyhow::Result<()> {
                     }
 
                     KeyCode::Tab => {
-                        if let Some(builtin_completion) = autocomplete_builtin(&input) {
-                            input.push_str(&builtin_completion);
+                        let builtin_completions = autocomplete_builtin(&input);
+                        let mut command_completions = autocomplete_executable(&input);
+                        let mut completions = builtin_completions;
+                        completions.append(&mut command_completions);
+                        if completions.is_empty() {
+                            // Bell character
+                            print!("\x07");
+                            tab_flag = false;
+                            continue 'input_loop;
+                        }
+
+                        completions = completions.into_iter().unique().collect();
+
+                        // Comply with https://app.codecrafters.io/courses/shell/stages/wh6
+                        if completions.len() == 1 {
+                            let completion = &completions[0];
+                            input.push_str(completion);
                             input.push(' ');
-                            print!("{builtin_completion} ");
-                        } else if let Some(command_completion) = autocomplete_executable(&input) {
-                            input.push_str(&command_completion);
-                            input.push(' ');
-                            print!("{command_completion} ");
+                            print!("{completion} ");
+                        } else if tab_flag {
+                            // Tab has been hit before
+                            print!(
+                                "\r\n{}\r\n{prompt_string}{input}",
+                                completions
+                                    .iter()
+                                    .map(|completion| format!("{input}{completion}"))
+                                    .sorted_by(|a, b| a.cmp(b))
+                                    .join("  ")
+                            );
+                            continue 'input_loop;
                         } else {
                             // Bell character
                             print!("\x07");
+                            tab_flag = true;
+                            continue 'input_loop;
                         }
                     }
 
                     _ => {}
                 }
+                tab_flag = false;
             }
         }
 
