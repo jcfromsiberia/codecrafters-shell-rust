@@ -3,6 +3,10 @@ use std::io::Write;
 
 const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
 
+pub fn is_builtin(command: &str) -> bool {
+    BUILTINS.contains(&command)
+}
+
 pub fn autocomplete_builtin(partial_command: &str) -> Vec<String> {
     let mut matches = Vec::new();
     for builtin in BUILTINS {
@@ -13,48 +17,28 @@ pub fn autocomplete_builtin(partial_command: &str) -> Vec<String> {
     matches
 }
 
-pub fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
-    let stdout_file = if let Some(file_name) = &context.stdout {
-        if let Some(file) = crate::command::create_output_file(file_name, context.append_stdout) {
-            Some(file)
-        } else {
-            eprintln!("Shell: Failed to create file {}", file_name);
-            None
-        }
-    } else {
-        None
-    };
-
-    // No requirement for stderr output for builtins so far
-    if let Some(stderr) = &context.stderr {
-        crate::command::create_output_file(stderr, context.append_stderr);
-    }
-
-    let stdout = move |output: String| {
-        if let Some(mut file) = stdout_file {
-            file.write_all(output.as_bytes()).ok();
-        } else {
-            print!("{}", output);
-        }
-    };
-
+pub fn eval_builtin<T: Write>(context: &EvalContext, mut stdout: T) -> ShellControlCommand {
     match context.command.as_str() {
         "exit" => ShellControlCommand::Exit,
         "echo" => {
-            stdout(format!("{}\n", context.args.join(" ")));
+            let _ = stdout.write_fmt(format_args!("{}\n", context.args.join(" ")));
             ShellControlCommand::Continue
         }
         "type" => {
             let arg0 = context.args.first();
             if let Some(cmd) = arg0 {
-                if BUILTINS.contains(&cmd.as_str()) {
-                    stdout(format!("{} is a shell builtin\n", cmd));
+                if is_builtin(&cmd.as_str()) {
+                    let _ = stdout.write_fmt(format_args!("{} is a shell builtin\n", cmd));
                     ShellControlCommand::Continue
                 } else if let Some(executable_path) = crate::command::locate_executable(cmd) {
-                    stdout(format!("{} is {}\n", cmd, executable_path.display()));
+                    let _ = stdout.write_fmt(format_args!(
+                        "{} is {}\n",
+                        cmd,
+                        executable_path.display()
+                    ));
                     ShellControlCommand::Continue
                 } else {
-                    stdout(format!("{}: not found\n", cmd));
+                    let _ = stdout.write_fmt(format_args!("{}: not found\n", cmd));
                     ShellControlCommand::Continue
                 }
             } else {
@@ -64,10 +48,10 @@ pub fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
         "pwd" => {
             let current_dir = std::env::current_dir();
             if let Ok(current_dir) = current_dir {
-                stdout(format!("{}\n", current_dir.display()));
+                let _ = stdout.write_fmt(format_args!("{}\n", current_dir.display()));
                 ShellControlCommand::Continue
             } else {
-                stdout("pwd: failed to get current directory".to_owned());
+                let _ = stdout.write_all(b"pwd: failed to get current directory");
                 ShellControlCommand::Continue
             }
         }
@@ -90,14 +74,17 @@ pub fn eval_builtin(context: &EvalContext) -> ShellControlCommand {
                 if std::env::set_current_dir(&target_dir).is_ok() {
                     ShellControlCommand::Continue
                 } else {
-                    stdout(format!("cd: {}: No such file or directory\n", &target_dir));
+                    let _ = stdout.write_fmt(format_args!(
+                        "cd: {}: No such file or directory\n",
+                        &target_dir
+                    ));
                     ShellControlCommand::Continue
                 }
             } else {
-                stdout("cd: No such file or directory\n".to_owned());
+                let _ = stdout.write_all(b"cd: No such file or directory\n");
                 ShellControlCommand::Continue
             }
         }
-        _ => ShellControlCommand::Fallthrough,
+        _ => ShellControlCommand::Continue,
     }
 }

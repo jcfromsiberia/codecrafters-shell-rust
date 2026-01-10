@@ -11,11 +11,10 @@ pub struct EvalContext {
     pub append_stderr: bool,
 }
 
-#[allow(unused)]
+#[derive(PartialEq)]
 pub enum ShellControlCommand {
     Exit,
     Continue,
-    Fallthrough,
 }
 
 pub struct ScopedRawMode {

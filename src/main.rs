@@ -2,13 +2,10 @@ mod builtin;
 mod command;
 mod types;
 
+use crate::command::evaluate;
 use builtin::autocomplete_builtin;
 use command::autocomplete_executable;
-#[allow(unused_imports)]
-use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
-    terminal,
-};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use itertools::Itertools;
 use std::io::{self, Write};
 use types::{EvalContext, ScopedFlush, ScopedRawMode, ShellControlCommand};
@@ -112,7 +109,6 @@ fn main() -> anyhow::Result<()> {
             continue;
         }
 
-        // FIXME: parse until special characters (;, |, etc.)
         let tokens = if let Some(tokens) = shlex::split(&input) {
             tokens.iter().map(|arg| arg.to_owned()).collect::<Vec<_>>()
         } else {
@@ -123,54 +119,55 @@ fn main() -> anyhow::Result<()> {
             continue;
         }
 
-        let command = tokens[0].to_owned();
-        let mut command_line_args = tokens[1..].to_vec();
+        let mut eval_contexts_chain = Vec::<EvalContext>::new();
+        eval_contexts_chain.push(EvalContext::default());
 
-        let mut context = EvalContext::default();
-        while let Some(index) = command_line_args.iter().position(|arg| {
-            arg == ">" || arg == "1>" || arg == "2>" || arg == ">>" || arg == "1>>" || arg == "2>>"
-        }) {
-            if index == command_line_args.len() - 1 {
-                eprintln!("Redirect argument missing");
-                continue 'repl;
-            }
-            let marker = &command_line_args[index];
-            let file_name = &command_line_args[index + 1];
-            if marker == ">" || marker == "1>" {
-                context.stdout = Some(file_name.clone());
-            } else if marker == ">>" || marker == "1>>" {
-                context.stdout = Some(file_name.clone());
-                context.append_stdout = true;
-            } else if marker == "2>" {
-                context.stderr = Some(file_name.clone());
-            } else if marker == "2>>" {
-                context.stderr = Some(file_name.clone());
-                context.append_stderr = true;
-            }
-
-            command_line_args.remove(index + 1);
-            command_line_args.remove(index);
-        }
-
-        context.command = command;
-        context.args = command_line_args;
-
-        let _scoped_flush = ScopedFlush;
-        match builtin::eval_builtin(&context) {
-            ShellControlCommand::Exit => {
-                break;
-            }
-            ShellControlCommand::Continue => {
+        let mut token_iter = tokens.iter();
+        while let Some(token) = token_iter.next() {
+            if token == "|" {
+                eval_contexts_chain.push(EvalContext::default());
                 continue;
             }
-            ShellControlCommand::Fallthrough => {}
+            let current_context = eval_contexts_chain.last_mut().unwrap();
+            if current_context.command.is_empty() {
+                current_context.command = token.clone();
+                continue;
+            }
+            if [">", "1>", ">>", "1>>", "2>", "2>>"].contains(&token.as_str()) {
+                if let Some(file_name) = token_iter.next().cloned() {
+                    if token == ">" || token == "1>" {
+                        current_context.stdout = Some(file_name);
+                    } else if token == ">>" || token == "1>>" {
+                        current_context.stdout = Some(file_name);
+                        current_context.append_stdout = true;
+                    } else if token == "2>" {
+                        current_context.stderr = Some(file_name);
+                    } else if token == "2>>" {
+                        current_context.stderr = Some(file_name);
+                        current_context.append_stderr = true;
+                    }
+                } else {
+                    eprintln!("Redirect argument missing");
+                    continue 'repl;
+                }
+                continue;
+            }
+            current_context.args.push(token.clone());
         }
 
-        if command::eval_command(&context).is_ok() {
-            continue;
+        match evaluate(&eval_contexts_chain) {
+            Ok(control_command) => match control_command {
+                ShellControlCommand::Exit => {
+                    break 'repl;
+                }
+                ShellControlCommand::Continue => {
+                    continue 'repl;
+                }
+            },
+            Err(err) => {
+                println!("{err}");
+            }
         }
-
-        println!("{}: command not found", context.command);
     }
     Ok(())
 }
