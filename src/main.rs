@@ -159,18 +159,16 @@ fn main() -> anyhow::Result<()> {
             current_context.args.push(token.clone());
         }
 
+        history.push(input);
         match evaluate(&eval_contexts_chain, &history) {
-            Ok(control_command) => {
-                history.push(input);
-                match control_command {
-                    ShellControlCommand::Exit => {
-                        break 'repl;
-                    }
-                    ShellControlCommand::Continue => {
-                        continue 'repl;
-                    }
+            Ok(control_command) => match control_command {
+                ShellControlCommand::Exit => {
+                    break 'repl;
                 }
-            }
+                ShellControlCommand::Continue => {
+                    continue 'repl;
+                }
+            },
             Err(err) => {
                 println!("{err}");
             }

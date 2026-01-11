@@ -1,5 +1,6 @@
 use crate::history::History;
 use crate::types::{EvalContext, ShellControlCommand};
+use itertools::Itertools;
 use std::io::Write;
 
 const BUILTINS: [&str; 6] = ["exit", "echo", "type", "pwd", "cd", "history"];
@@ -91,13 +92,21 @@ pub fn eval_builtin<T: Write>(
             }
         }
         "history" => {
-            for (index, command) in history.commands().iter().enumerate() {
-                let _ = stdout.write_fmt(format_args!("{:>5}  {}\n", index + 1, command));
+            let commands_count = history.commands().len();
+            let last_n_elems = context
+                .args
+                .first()
+                .map_or(commands_count, |arg0| arg0.parse::<usize>().unwrap());
+
+            for (index, command) in history
+                .commands()
+                .iter()
+                .dropping(commands_count - last_n_elems)
+                .enumerate()
+            {
+                let number = index + 1 + commands_count - last_n_elems;
+                let _ = stdout.write_fmt(format_args!("{number:>5}  {}\n", command));
             }
-            let _ = stdout.write_fmt(format_args!(
-                "{:>5}  history\n",
-                history.commands().len() + 1
-            ));
             ShellControlCommand::Continue
         }
         _ => ShellControlCommand::Continue,
