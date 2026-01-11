@@ -196,7 +196,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     if let Some(histfile) = std::env::var_os("HISTFILE") {
-        if !history.write_to_file(histfile.to_str().unwrap()).is_ok() {
+        if !history.append_to_file(histfile.to_str().unwrap()).is_ok() {
             eprintln!(
                 "Failed to write history file {}",
                 histfile.to_str().unwrap()
