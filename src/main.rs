@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     let _scoped_flush = ScopedFlush;
     let prompt_string = "\r$ ";
 
-    let mut history = History::new();
+    let mut history = History::default();
 
     'repl: loop {
         print!("{prompt_string}");
@@ -99,6 +99,13 @@ fn main() -> anyhow::Result<()> {
                             }
                             input.push_str(&prefix);
                             print!("{prefix}");
+                        }
+                    }
+
+                    KeyCode::Up => {
+                        if let Some(prev_input) = history.prev() {
+                            print!("{}{prev_input}", "\x08 \x08".repeat(input.len()));
+                            input = prev_input;
                         }
                     }
 
