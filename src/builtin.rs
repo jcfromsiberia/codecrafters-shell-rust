@@ -1,7 +1,8 @@
+use crate::history::History;
 use crate::types::{EvalContext, ShellControlCommand};
 use std::io::Write;
 
-const BUILTINS: [&str; 5] = ["exit", "echo", "type", "pwd", "cd"];
+const BUILTINS: [&str; 6] = ["exit", "echo", "type", "pwd", "cd", "history"];
 
 pub fn is_builtin(command: &str) -> bool {
     BUILTINS.contains(&command)
@@ -17,7 +18,11 @@ pub fn autocomplete_builtin(partial_command: &str) -> Vec<String> {
     matches
 }
 
-pub fn eval_builtin<T: Write>(context: &EvalContext, mut stdout: T) -> ShellControlCommand {
+pub fn eval_builtin<T: Write>(
+    context: &EvalContext,
+    mut stdout: T,
+    history: &History,
+) -> ShellControlCommand {
     match context.command.as_str() {
         "exit" => ShellControlCommand::Exit,
         "echo" => {
@@ -84,6 +89,16 @@ pub fn eval_builtin<T: Write>(context: &EvalContext, mut stdout: T) -> ShellCont
                 let _ = stdout.write_all(b"cd: No such file or directory\n");
                 ShellControlCommand::Continue
             }
+        }
+        "history" => {
+            for (index, command) in history.commands().iter().enumerate() {
+                let _ = stdout.write_fmt(format_args!("{:>5}  {}\n", index + 1, command));
+            }
+            let _ = stdout.write_fmt(format_args!(
+                "{:>5}  history\n",
+                history.commands().len() + 1
+            ));
+            ShellControlCommand::Continue
         }
         _ => ShellControlCommand::Continue,
     }

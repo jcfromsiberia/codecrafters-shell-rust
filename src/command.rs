@@ -1,10 +1,11 @@
 use crate::builtin::{eval_builtin, is_builtin};
+use crate::history::History;
 use crate::types::{EvalContext, ScopedRawMode, ShellControlCommand};
 use anyhow::Context;
 use is_executable::IsExecutable;
 use itertools::{Itertools, Position};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, pipe};
+use std::io::pipe;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -19,7 +20,10 @@ pub fn create_output_file(file_name: &str, append: bool) -> anyhow::Result<File>
     Ok(opts.open(file_name)?)
 }
 
-pub fn evaluate(context_chain: &Vec<EvalContext>) -> anyhow::Result<ShellControlCommand> {
+pub fn evaluate(
+    context_chain: &Vec<EvalContext>,
+    history: &History,
+) -> anyhow::Result<ShellControlCommand> {
     let mut last_stdin = None;
     let mut children = Vec::new();
     let _scoped_raw_mode = ScopedRawMode::new(false);
@@ -35,19 +39,16 @@ pub fn evaluate(context_chain: &Vec<EvalContext>) -> anyhow::Result<ShellControl
 
             let result = if let Some(file_name) = &context.stdout {
                 let file = create_output_file(&file_name, context.append_stdout)?;
-                eval_builtin(&context, &file)
+                eval_builtin(&context, file, history)
             } else {
-                let (mut reader, writer) = pipe()?;
-                let result = eval_builtin(&context, &writer);
                 if is_last {
-                    drop(writer);
-                    let mut output = String::new();
-                    reader.read_to_string(&mut output)?;
-                    print!("{output}");
+                    eval_builtin(&context, &std::io::stdout(), history)
                 } else {
+                    let (reader, writer) = pipe()?;
+                    let result = eval_builtin(&context, writer, history);
                     last_stdin = Some(reader);
+                    result
                 }
-                result
             };
             if result == ShellControlCommand::Exit {
                 return Ok(ShellControlCommand::Exit);

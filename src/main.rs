@@ -1,8 +1,10 @@
 mod builtin;
 mod command;
+mod history;
 mod types;
 
 use crate::command::evaluate;
+use crate::history::History;
 use builtin::autocomplete_builtin;
 use command::autocomplete_executable;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -14,6 +16,8 @@ fn main() -> anyhow::Result<()> {
     let _raw_mode = ScopedRawMode::new(/*enable=*/ true)?;
     let _scoped_flush = ScopedFlush;
     let prompt_string = "\r$ ";
+
+    let mut history = History::new();
 
     'repl: loop {
         print!("{prompt_string}");
@@ -155,15 +159,18 @@ fn main() -> anyhow::Result<()> {
             current_context.args.push(token.clone());
         }
 
-        match evaluate(&eval_contexts_chain) {
-            Ok(control_command) => match control_command {
-                ShellControlCommand::Exit => {
-                    break 'repl;
+        match evaluate(&eval_contexts_chain, &history) {
+            Ok(control_command) => {
+                history.push(input);
+                match control_command {
+                    ShellControlCommand::Exit => {
+                        break 'repl;
+                    }
+                    ShellControlCommand::Continue => {
+                        continue 'repl;
+                    }
                 }
-                ShellControlCommand::Continue => {
-                    continue 'repl;
-                }
-            },
+            }
             Err(err) => {
                 println!("{err}");
             }
