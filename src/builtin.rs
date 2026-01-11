@@ -22,14 +22,16 @@ pub fn autocomplete_builtin(partial_command: &str) -> Vec<String> {
 pub fn eval_builtin<T: Write>(
     context: &EvalContext,
     mut stdout: T,
-    history: &History,
+    history: &mut History,
 ) -> ShellControlCommand {
     match context.command.as_str() {
         "exit" => ShellControlCommand::Exit,
+
         "echo" => {
             let _ = stdout.write_fmt(format_args!("{}\n", context.args.join(" ")));
             ShellControlCommand::Continue
         }
+
         "type" => {
             let arg0 = context.args.first();
             if let Some(cmd) = arg0 {
@@ -51,6 +53,7 @@ pub fn eval_builtin<T: Write>(
                 ShellControlCommand::Continue
             }
         }
+
         "pwd" => {
             let current_dir = std::env::current_dir();
             if let Ok(current_dir) = current_dir {
@@ -61,6 +64,7 @@ pub fn eval_builtin<T: Write>(
                 ShellControlCommand::Continue
             }
         }
+
         "cd" => {
             let home_dir = std::env::home_dir().map(|dir| dir.display().to_string());
             let arg0 = context.args.first();
@@ -91,22 +95,32 @@ pub fn eval_builtin<T: Write>(
                 ShellControlCommand::Continue
             }
         }
-        "history" => {
-            let commands_count = history.commands().len();
-            let last_n_elems = context
-                .args
-                .first()
-                .map_or(commands_count, |arg0| arg0.parse::<usize>().unwrap());
 
-            for (index, command) in history
-                .commands()
-                .iter()
-                .dropping(commands_count - last_n_elems)
-                .enumerate()
-            {
-                let number = index + 1 + commands_count - last_n_elems;
-                let _ = stdout.write_fmt(format_args!("{number:>5}  {}\n", command));
+        "history" => {
+            let args = &context.args;
+            if args.first().is_none() || args.first().unwrap().parse::<usize>().is_ok() {
+                let commands_count = history.commands().len();
+                let last_n_elems = args
+                    .first()
+                    .map_or(commands_count, |arg0| arg0.parse::<usize>().unwrap());
+
+                for (index, command) in history
+                    .commands()
+                    .iter()
+                    .dropping(commands_count - last_n_elems)
+                    .enumerate()
+                {
+                    let number = index + 1 + commands_count - last_n_elems;
+                    let _ = stdout.write_fmt(format_args!("{number:>5}  {}\n", command));
+                }
+            } else if args.first().unwrap() == "-r" && args.get(1).is_some() {
+                let file_name = args.get(1).unwrap();
+                if !history.append_from_file(file_name).is_ok() {
+                    let _ =
+                        stdout.write_fmt(format_args!("Failed to read history from {file_name}"));
+                }
             }
+
             ShellControlCommand::Continue
         }
         _ => ShellControlCommand::Continue,

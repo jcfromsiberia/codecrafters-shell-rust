@@ -1,3 +1,5 @@
+use std::fs::read_to_string;
+
 #[derive(Default)]
 pub struct History {
     commands: Vec<String>,
@@ -43,5 +45,12 @@ impl History {
         } else {
             None
         }
+    }
+
+    pub fn append_from_file(&mut self, file_name: &str) -> anyhow::Result<()> {
+        for line in read_to_string(file_name)?.lines() {
+            self.push(line.to_owned());
+        }
+        Ok(())
     }
 }

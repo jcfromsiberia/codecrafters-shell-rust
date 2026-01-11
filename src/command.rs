@@ -22,7 +22,7 @@ pub fn create_output_file(file_name: &str, append: bool) -> anyhow::Result<File>
 
 pub fn evaluate(
     context_chain: &Vec<EvalContext>,
-    history: &History,
+    history: &mut History,
 ) -> anyhow::Result<ShellControlCommand> {
     let mut last_stdin = None;
     let mut children = Vec::new();

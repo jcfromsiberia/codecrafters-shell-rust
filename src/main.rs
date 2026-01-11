@@ -174,7 +174,7 @@ fn main() -> anyhow::Result<()> {
         }
 
         history.push(input);
-        match evaluate(&eval_contexts_chain, &history) {
+        match evaluate(&eval_contexts_chain, &mut history) {
             Ok(control_command) => match control_command {
                 ShellControlCommand::Exit => {
                     break 'repl;
