@@ -24,4 +24,24 @@ impl History {
         self.selected = Some(new_selected);
         self.commands.get(new_selected).cloned()
     }
+
+    pub fn next(&mut self) -> Option<String> {
+        if self.commands.is_empty() || self.selected.is_none() {
+            return None;
+        }
+
+        let current_selected = self.selected.unwrap();
+
+        self.selected = if current_selected < self.commands.len() - 1 {
+            Some(current_selected + 1)
+        } else {
+            None
+        };
+
+        if let Some(selected) = self.selected {
+            self.commands.get(selected).cloned()
+        } else {
+            None
+        }
+    }
 }

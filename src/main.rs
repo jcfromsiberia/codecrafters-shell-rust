@@ -109,6 +109,13 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
 
+                    KeyCode::Down => {
+                        if let Some(next_input) = history.next() {
+                            print!("{}{next_input}", "\x08 \x08".repeat(input.len()));
+                            input = next_input;
+                        }
+                    }
+
                     _ => {}
                 }
                 tab_flag = false;
