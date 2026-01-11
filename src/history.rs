@@ -1,8 +1,10 @@
-use std::fs::{read_to_string, write};
+use std::fs::{OpenOptions, read_to_string, write};
+use std::io::Write;
 
 #[derive(Default)]
 pub struct History {
     commands: Vec<String>,
+    append_commands: Vec<String>,
     selected: Option<usize>,
 }
 
@@ -12,7 +14,8 @@ impl History {
     }
 
     pub fn push(&mut self, command: String) {
-        self.commands.push(command);
+        self.commands.push(command.clone());
+        self.append_commands.push(command);
         self.selected = None;
     }
 
@@ -49,13 +52,25 @@ impl History {
 
     pub fn append_from_file(&mut self, file_name: &str) -> anyhow::Result<()> {
         for line in read_to_string(file_name)?.lines() {
-            self.push(line.to_owned());
+            self.commands.push(line.to_owned());
         }
+        self.selected = None;
         Ok(())
     }
 
     pub fn write_to_file(&self, file_name: &str) -> anyhow::Result<()> {
         let output = format!("{}\n", self.commands.join("\n"));
         Ok(write(file_name, output)?)
+    }
+
+    pub fn append_to_file(&mut self, file_name: &str) -> anyhow::Result<()> {
+        let output = format!("{}\n", self.append_commands.join("\n"));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .append(true)
+            .create(true)
+            .open(file_name)?;
+        self.append_commands.clear();
+        Ok(file.write_all(output.as_bytes())?)
     }
 }

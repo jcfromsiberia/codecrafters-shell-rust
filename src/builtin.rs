@@ -132,6 +132,14 @@ pub fn eval_builtin<T: Write>(
                         }
                     }
 
+                    "-a" => {
+                        if !history.append_to_file(arg1).is_ok() {
+                            let _ = stdout.write_fmt(format_args!(
+                                "history: failed to append history to {arg1}"
+                            ));
+                        }
+                    }
+
                     _ => {}
                 }
             }
