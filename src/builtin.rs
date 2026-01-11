@@ -113,11 +113,26 @@ pub fn eval_builtin<T: Write>(
                     let number = index + 1 + commands_count - last_n_elems;
                     let _ = stdout.write_fmt(format_args!("{number:>5}  {}\n", command));
                 }
-            } else if args.first().unwrap() == "-r" && args.get(1).is_some() {
-                let file_name = args.get(1).unwrap();
-                if !history.append_from_file(file_name).is_ok() {
-                    let _ =
-                        stdout.write_fmt(format_args!("Failed to read history from {file_name}"));
+            } else if args.len() == 2 {
+                let arg1 = &args[1];
+                match args[0].as_str() {
+                    "-r" => {
+                        if !history.append_from_file(arg1).is_ok() {
+                            let _ = stdout.write_fmt(format_args!(
+                                "history: failed to read history from {arg1}"
+                            ));
+                        }
+                    }
+
+                    "-w" => {
+                        if !history.write_to_file(arg1).is_ok() {
+                            let _ = stdout.write_fmt(format_args!(
+                                "history: failed to write history to {arg1}"
+                            ));
+                        }
+                    }
+
+                    _ => {}
                 }
             }
 

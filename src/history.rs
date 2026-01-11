@@ -1,4 +1,4 @@
-use std::fs::read_to_string;
+use std::fs::{read_to_string, write};
 
 #[derive(Default)]
 pub struct History {
@@ -52,5 +52,10 @@ impl History {
             self.push(line.to_owned());
         }
         Ok(())
+    }
+
+    pub fn write_to_file(&self, file_name: &str) -> anyhow::Result<()> {
+        let output = format!("{}\n", self.commands.join("\n"));
+        Ok(write(file_name, output)?)
     }
 }
