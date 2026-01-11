@@ -98,8 +98,7 @@ pub fn evaluate(
 }
 
 pub fn locate_executable(command: &str) -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH");
-    if let Some(paths) = path_var {
+    if let Some(paths) = std::env::var_os("PATH") {
         for mut path in std::env::split_paths(&paths) {
             path.push(command);
             if cfg!(windows) {
@@ -114,8 +113,7 @@ pub fn locate_executable(command: &str) -> Option<PathBuf> {
 }
 
 pub fn autocomplete_executable(partial_command: &str) -> Vec<String> {
-    let path_var = std::env::var_os("PATH");
-    if let Some(paths) = path_var {
+    if let Some(paths) = std::env::var_os("PATH") {
         let mut matches = Vec::new();
         for path in std::env::split_paths(&paths) {
             if let Ok(files) = std::fs::read_dir(path) {

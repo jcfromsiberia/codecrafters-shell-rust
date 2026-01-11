@@ -19,6 +19,12 @@ fn main() -> anyhow::Result<()> {
 
     let mut history = History::default();
 
+    if let Some(histfile) = std::env::var_os("HISTFILE") {
+        if !history.append_from_file(histfile.to_str().unwrap()).is_ok() {
+            eprintln!("Failed to read history file {}", histfile.to_str().unwrap());
+        }
+    }
+
     'repl: loop {
         print!("{prompt_string}");
         io::stdout().flush()?;
